@@ -86,7 +86,7 @@ export default function App() {
   }, [refresh, reloadJobs]);
 
   const pending = apps.filter((a) => a.status.startsWith("awaiting"));
-  const processing = apps.filter((a) => a.status === "processing").length;
+  const processing = apps.filter((a) => a.status === "processing");
 
   return (
     <div className="page">
@@ -97,7 +97,6 @@ export default function App() {
         </div>
         <div className="stats">
           <Stat label="Pending approvals" value={pending.length} tone="warn" />
-          <Stat label="Agents working" value={processing} />
           <Stat label="Applications" value={apps.length} />
           <Stat label="Emails sent" value={outbox.length} tone="ok" />
         </div>
@@ -109,6 +108,18 @@ export default function App() {
         <NewApplication onCreated={refresh} />
 
         <main>
+          {/* Only shown while agents are busy; announced politely to screen readers. */}
+          <div role="status" aria-live="polite">
+            {processing.length > 0 && (
+              <div className="working">
+                <span className="spinner" aria-hidden="true" />
+                <span>
+                  AI agents are working on{" "}
+                  <b>{processing.map((a) => a.candidate_name).join(", ")}</b>… they'll show up in Pending approvals when ready.
+                </span>
+              </div>
+            )}
+          </div>
           <nav className="tabs">
             <button className={tab === "pending" ? "active" : ""} onClick={() => setTab("pending")}>
               Pending approvals {pending.length > 0 && <span className="pill">{pending.length}</span>}
