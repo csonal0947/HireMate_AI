@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
 import { SAMPLES } from "./samples.js";
 
@@ -14,6 +14,26 @@ const STATUS_LABEL = {
 const statusClass = (s) =>
   s?.startsWith("awaiting") ? "warn" : s === "completed" ? "ok" : s === "error" ? "err" : "muted";
 
+// Message shown when a workflow finishes a background step (status change seen while polling).
+function transitionMessage(app, before) {
+  // Fast steps (e.g. sending an approved email) can finish between two polls, so a
+  // direct awaiting_* -> next-status jump counts too.
+  if (before !== undefined && before !== "processing" && !before.startsWith("awaiting")) return null;
+  const name = app.candidate_name;
+  switch (app.status) {
+    case "awaiting_shortlist_approval":
+      return { tone: "info", text: `🔎 ${name} was screened and matched to ${app.job_title} (score ${app.match_score}). Ready for your shortlist review.` };
+    case "awaiting_email_approval":
+      return { tone: "info", text: `✉️ The email draft for ${name} is ready for your approval.` };
+    case "completed":
+      return { tone: "ok", text: `✅ Email sent to ${name} (${app.candidate_email}).` };
+    case "error":
+      return { tone: "err", text: `⚠️ Something went wrong for ${name}: ${app.error || "unknown error"}` };
+    default:
+      return null;
+  }
+}
+
 export default function App() {
   const [apps, setApps] = useState([]);
   const [jobs, setJobs] = useState([]);
@@ -21,17 +41,39 @@ export default function App() {
   const [tab, setTab] = useState("pending");
   const [selected, setSelected] = useState(null);
   const [error, setError] = useState("");
+  const [toasts, setToasts] = useState([]);
+  const prevStatus = useRef(null);
+
+  const dismiss = useCallback((id) => setToasts((t) => t.filter((x) => x.id !== id)), []);
+  const notify = useCallback(
+    (text, tone = "ok") => {
+      const id = `${Date.now()}-${Math.random()}`;
+      setToasts((t) => [...t, { id, text, tone }]);
+      setTimeout(() => dismiss(id), 7000);
+    },
+    [dismiss]
+  );
 
   const refresh = useCallback(async () => {
     try {
       const [a, o] = await Promise.all([api.applications(), api.outbox()]);
+      const prev = prevStatus.current;
+      if (prev) {
+        for (const app of a) {
+          const before = prev.get(app.thread_id);
+          if (before === app.status) continue;
+          const msg = transitionMessage(app, before);
+          if (msg) notify(msg.text, msg.tone);
+        }
+      }
+      prevStatus.current = new Map(a.map((x) => [x.thread_id, x.status]));
       setApps(a);
       setOutbox(o);
       setError("");
     } catch (e) {
       setError(`Cannot reach the API: ${e.message}`);
     }
-  }, []);
+  }, [notify]);
 
   useEffect(() => {
     api.jobs().then(setJobs).catch(() => {});
@@ -81,7 +123,7 @@ export default function App() {
               <Empty text="No workflows are waiting for a human. Submit a resume to start one." />
             ) : (
               pending.map((a) => (
-                <ApprovalCard key={a.thread_id} app={a} jobs={jobs} onDone={refresh} onOpen={setSelected} />
+                <ApprovalCard key={a.thread_id} app={a} jobs={jobs} onDone={refresh} onOpen={setSelected} notify={notify} />
               ))
             ))}
 
@@ -91,8 +133,40 @@ export default function App() {
       </div>
 
       {selected && <Details threadId={selected} onClose={() => setSelected(null)} />}
+      <Toasts toasts={toasts} onClose={dismiss} />
     </div>
   );
+}
+
+function Toasts({ toasts, onClose }) {
+  return (
+    <div className="toasts" aria-live="polite">
+      {toasts.map((t) => (
+        <div key={t.id} className={`toast ${t.tone}`} role="status">
+          <span>{t.text}</span>
+          <button className="link" aria-label="Dismiss message" onClick={() => onClose(t.id)}>
+            ✕
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// Confirmation shown right after the human clicks Approve / Edit / Reject.
+function decisionMessage(pending, action, draft, jobs, name) {
+  if (pending.step === "shortlist") {
+    if (action === "reject")
+      return { tone: "muted", text: `✕ ${name} was not shortlisted. A polite rejection email is being drafted for your review.` };
+    const jobId = action === "edit" ? draft.job_id : pending.match.job_id;
+    const title = jobs.find((j) => j.id === jobId)?.title || pending.match.job_title;
+    return { tone: "ok", text: `✓ ${name} is shortlisted for ${title}. Drafting the interview invitation…` };
+  }
+  if (action === "reject") return { tone: "muted", text: `✕ Email discarded. Nothing was sent to ${pending.to}.` };
+  return {
+    tone: "ok",
+    text: action === "edit" ? `✓ Your edited email is being sent to ${pending.to}…` : `✓ Approved. Sending the email to ${pending.to}…`,
+  };
 }
 
 function Stat({ label, value, tone }) {
@@ -240,7 +314,7 @@ function NewApplication({ onCreated }) {
   );
 }
 
-function ApprovalCard({ app, jobs, onDone, onOpen }) {
+function ApprovalCard({ app, jobs, onDone, onOpen, notify }) {
   const [detail, setDetail] = useState(null);
   const [mode, setMode] = useState("view"); // view | edit | reject
   const [draft, setDraft] = useState({});
@@ -267,6 +341,8 @@ function ApprovalCard({ app, jobs, onDone, onOpen }) {
       if (action === "edit") Object.assign(payload, draft);
       if (action === "reject" && draft.note) payload.note = draft.note;
       await api.decide(app.thread_id, payload);
+      const msg = decisionMessage(pending, action, draft, jobs, app.candidate_name);
+      notify(msg.text, msg.tone);
       onDone();
     } catch (e) {
       setErr(e.message);
