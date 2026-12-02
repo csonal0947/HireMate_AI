@@ -2,6 +2,8 @@
 
 HireMate AI screens resumes, matches them to open jobs and writes candidate emails. A **human approves every important decision**. It is built with **LangChain, LangGraph, PostgreSQL/pgvector, LangSmith, FastAPI and React**.
 
+![HireMate AI dashboard: an application matched to the GenAI / LLM Engineer role (score 93) with its interview email sent after human approval](docs/dashboard.png)
+
 | Concept | Where it lives |
 |---|---|
 | **LangChain RAG** (pgvector) | [`hiremate/rag.py`](hiremate/rag.py): 10 job descriptions embedded in Postgres + an LCEL matching chain |
