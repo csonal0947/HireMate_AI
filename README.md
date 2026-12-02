@@ -1,2 +1,179 @@
-# HireMate_AI
-Recruitment assistant
+# 🤝 HireMate AI: Multi-Agent Recruitment Assistant
+
+HireMate AI screens resumes, matches them to open jobs and writes candidate emails. A **human approves every important decision**. It is built with **LangChain, LangGraph, PostgreSQL/pgvector, LangSmith, FastAPI and React**.
+
+| Concept | Where it lives |
+|---|---|
+| **LangChain RAG** (pgvector) | [`hiremate/rag.py`](hiremate/rag.py): 10 job descriptions embedded in Postgres + an LCEL matching chain |
+| **Multi-agent system** | [`hiremate/agents/`](hiremate/agents): screener, matcher, email writer + a supervisor |
+| **Tool calling** | [`hiremate/tools.py`](hiremate/tools.py): `search_jobs`, `get_job_details`, `send_email`; the matcher is a tool-calling agent |
+| **Human-in-the-loop** | [`hiremate/graph.py`](hiremate/graph.py): `interrupt()` before **shortlist** and before **send email** (Approve / Edit / Reject) |
+| **Checkpointing** | `PostgresSaver`: a paused workflow survives restarts and resumes days later |
+| **LangSmith** | tracing via env vars + [`eval/run_eval.py`](eval/run_eval.py) on 20 labelled resumes |
+| **FastAPI + React** | [`hiremate/api.py`](hiremate/api.py) + [`frontend/`](frontend): dashboard of pending approvals |
+| **Deploy** | [`Dockerfile`](Dockerfile) + [`render.yaml`](render.yaml) (Render Blueprint) |
+
+---
+
+## How it works
+
+```mermaid
+flowchart LR
+    S([START]) --> SUP{Supervisor}
+    SUP -->|1| SCR[Screener agent<br/>structured resume report]
+    SUP -->|2| MAT[Matcher agent<br/>tool calling + pgvector]
+    SUP -->|3| HR1[/⏸ Human: shortlist?<br/>approve · edit · reject/]
+    SUP -->|4| EML[Email writer agent<br/>invite or rejection]
+    SUP -->|5| HR2[/⏸ Human: send email?<br/>approve · edit · reject/]
+    SUP -->|6| SEND[send_email tool]
+    SCR & MAT & HR1 & EML & HR2 & SEND --> SUP
+    SUP -->|FINISH| E([END])
+    PG[(PostgreSQL<br/>pgvector + checkpoints)] -.-> MAT
+    PG -.-> HR1
+    PG -.-> HR2
+```
+
+1. **Screener** extracts role, years of experience, skills, red flags and a `qualified` flag (structured output).
+2. **Supervisor** decides who runs next. Workflow rules define which steps are *legal*; an LLM chooses among them and explains why (e.g. an unqualified candidate skips matching and goes straight to a polite rejection). Illegal choices fall back to the rule default.
+3. **Matcher** is a LangChain `create_agent` tool-calling agent. It calls `search_jobs` (pgvector similarity search) and `get_job_details`, then returns a `JobMatch` (job, 0-100 score, matched/missing skills, reasoning). If its answer is invalid it falls back to the plain RAG chain.
+4. **⏸ Shortlist gate**: `interrupt()` pauses the graph. The state is stored by `PostgresSaver` and the dashboard shows it under *Pending approvals*. The recruiter can **Approve**, **Edit** (pick a different job, add a note) or **Reject**.
+5. **Email writer** drafts an interview invitation (approved) or a kind rejection (rejected).
+6. **⏸ Send gate**: a second `interrupt()`. The recruiter can approve, edit the subject/body, or reject (nothing is sent).
+7. **send_email** tool writes the approved email to the `email_outbox` table (a safe stand-in for SMTP).
+
+Resuming is a single call: `graph.invoke(Command(resume={"action": "approve"}), {"configurable": {"thread_id": ...}})`.
+
+---
+
+## Evaluation (LangSmith)
+
+The dataset [`eval/resumes.json`](eval/resumes.json) has **20 hand-labelled resumes**, two per job. Several are deliberately hard: a data scientist who once built a toy chatbot, an ML engineer moving into LLMs, a network engineer turned security engineer, and a UI engineer with a design background.
+
+```bash
+python -m eval.run_eval                 # RAG chain   (experiment prefix: hiremate-chain)
+python -m eval.run_eval --target agent  # tool-calling matcher agent
+```
+
+The script uploads the dataset to LangSmith as `hiremate-resume-matching`, runs an experiment and scores two metrics:
+
+| Metric | What it measures |
+|---|---|
+| `match_accuracy` | the chosen job equals the labelled job |
+| `recall_at_3` | pgvector returned the correct job among the 3 candidates sent to the LLM |
+
+**Results**
+
+- Embedding retrieval alone (`BAAI/bge-small-en-v1.5`, measured locally): **19/20 correct at top-1 (95%)** and **20/20 at top-3 (100%)**. The single top-1 miss is the UI engineer with a design background, who ranks the Product Designer role first. Sending the top 3 to the LLM is meant to fix exactly this case.
+- LLM matching accuracy (LangSmith): _not run yet. Run `python -m eval.run_eval` and paste the `match_accuracy` from `eval/results/chain_summary.json` here._
+
+<!-- After running the eval, replace the line above, e.g.:
+- **Evaluated on 20 test resumes in LangSmith: XX% match accuracy (chain), YY% (tool-calling agent), 100% recall@3.**
+-->
+
+### LangSmith trace
+
+<!-- Save a screenshot of one `hiremate_workflow` trace as docs/langsmith-trace.png, then uncomment:
+![LangSmith trace of one HireMate workflow](docs/langsmith-trace.png)
+-->
+Every workflow is traced end to end: `hiremate_workflow` → `supervisor_agent` → `screener_agent` → `matcher_agent` (with its `search_jobs` tool calls) → … Each trace is tagged with the `thread_id` and candidate name, so you can find the exact run behind any dashboard entry.
+
+---
+
+## Run it locally
+
+**Requirements:** Python 3.12, Node 20+, Docker.
+
+```bash
+git clone https://github.com/csonal0947/HireMate_AI.git && cd HireMate_AI
+
+# 1. Postgres + pgvector
+docker compose up -d db
+
+# 2. Python
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env        # add ANTHROPIC_API_KEY and LANGSMITH_API_KEY
+
+# 3. Embed the 10 job descriptions into pgvector
+python -m scripts.seed_jobs
+
+# 4. API (also seeds jobs on startup)
+uvicorn hiremate.api:app --reload --port 8000
+
+# 5. Dashboard (new terminal), at http://localhost:5173
+cd frontend && npm install && npm run dev
+```
+
+Or run everything in containers: `docker compose up --build` → http://localhost:8000
+
+**Tests** (offline; agents are faked, so only Postgres is needed). They cover both interrupts, edit/reject paths, the supervisor skip and resuming after a restart:
+
+```bash
+pytest -q
+```
+
+### Configuration
+
+| Variable | Default | Notes |
+|---|---|---|
+| `LLM_MODEL` | `anthropic:claude-opus-5-5` | any `init_chat_model` string, e.g. `groq:llama-3.3-70b-versatile`, `openai:gpt-4.1-mini` |
+| `SUPERVISOR_MODEL` | `anthropic:claude-haiku-5-5` | cheap, fast routing model |
+| `LLM_EFFORT` | `low` | Claude effort level (`low`/`medium`/`high`) |
+| `SUPERVISOR_MODE` | `llm` | `rules` = deterministic routing, no LLM call |
+| `DATABASE_URL` | local docker DB | Render injects this automatically |
+| `LANGSMITH_TRACING` / `LANGSMITH_API_KEY` / `LANGSMITH_PROJECT` | `true` / - / `hiremate-ai` | tracing needs only these |
+
+> Claude note: current Claude models reject `temperature` and *forced* tool calls, so for Anthropic models the code uses native structured outputs (`method="json_schema"`, and `ProviderStrategy` in the agent). See [`hiremate/llm.py`](hiremate/llm.py).
+
+---
+
+## API
+
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/api/applications` | `{candidate_name, candidate_email, resume}` → starts a workflow (runs in background) |
+| `GET` | `/api/approvals` | workflows paused at a human gate |
+| `GET` | `/api/applications` | all applications with status / best match |
+| `GET` | `/api/applications/{thread_id}` | full graph state, pending interrupt payload, agent timeline |
+| `POST` | `/api/applications/{thread_id}/decision` | `{action: approve\|edit\|reject, job_id?, note?, subject?, body?}` → resumes the graph |
+| `GET` | `/api/outbox` | emails sent after approval |
+| `GET` | `/api/jobs` | the 10 job descriptions |
+
+Interactive docs: `http://localhost:8000/docs`.
+
+---
+
+## Deploy on Render
+
+1. Push this repo to GitHub (done).
+2. Render dashboard → **New → Blueprint** → select the repo. `render.yaml` creates a **Postgres database** and a **Docker web service** (the React build is served by FastAPI).
+3. Enter `ANTHROPIC_API_KEY` and `LANGSMITH_API_KEY` when prompted.
+4. Open the service URL. The jobs are embedded into pgvector on first start.
+
+Render Postgres supports the `vector` extension, and the app runs `CREATE EXTENSION IF NOT EXISTS vector` itself. Free-tier services sleep when idle; the first request after sleeping takes about 30-60 s.
+
+---
+
+## Project structure
+
+```
+hiremate/
+  config.py          env-driven settings
+  llm.py             provider-agnostic chat models + local FastEmbed embeddings
+  rag.py             pgvector store, seeding, LCEL match chain
+  tools.py           search_jobs / get_job_details / send_email tools
+  state.py           LangGraph state (with an append-only audit history)
+  agents/            screener, matcher (tool calling), email_writer, supervisor
+  graph.py           StateGraph, interrupt() gates, PostgresSaver
+  store.py           connection pool, applications index, email outbox
+  api.py             FastAPI app (+ serves the React build)
+  data/jobs.json     10 job descriptions
+eval/                20 labelled resumes + LangSmith evaluation
+frontend/            React (Vite) dashboard
+tests/               offline workflow tests
+scripts/seed_jobs.py embed jobs into pgvector
+```
+
+## Responsible use
+
+HireMate is a decision-support tool, not a decision maker. Nothing is shortlisted or sent without a human, the screener is told to ignore protected attributes, and every agent step is recorded in the audit timeline and in LangSmith.

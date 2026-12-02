@@ -1,0 +1,112 @@
+[
+  {
+    "id": "JOB-001",
+    "title": "Senior Backend Engineer (Python)",
+    "department": "Platform Engineering",
+    "location": "Remote (India / EU time zones)",
+    "seniority": "Senior",
+    "min_years": 5,
+    "required_skills": ["Python", "FastAPI or Django", "PostgreSQL", "REST API design", "Docker", "Redis", "Microservices"],
+    "nice_to_have": ["Kafka", "gRPC", "AWS", "Celery"],
+    "description": "Design and build high-throughput REST and async APIs that power our marketplace. You will own services end to end: data modelling in PostgreSQL, caching with Redis, background jobs, observability and performance tuning. You will mentor mid-level engineers, run design reviews and help split a Django monolith into Python microservices."
+  },
+  {
+    "id": "JOB-002",
+    "title": "Frontend Engineer (React / TypeScript)",
+    "department": "Product Engineering",
+    "location": "Bengaluru (Hybrid)",
+    "seniority": "Mid-level",
+    "min_years": 3,
+    "required_skills": ["React", "TypeScript", "JavaScript", "HTML/CSS", "State management (Redux/Zustand)", "REST/GraphQL integration"],
+    "nice_to_have": ["Next.js", "Tailwind CSS", "Jest / React Testing Library", "Web performance", "Accessibility (WCAG)"],
+    "description": "Build fast, accessible web interfaces for our customer dashboard. Work closely with designers to turn Figma designs into reusable React components, own the component library, write unit tests, and improve Core Web Vitals. Experience with server-side rendering in Next.js is a plus."
+  },
+  {
+    "id": "JOB-003",
+    "title": "Data Scientist",
+    "department": "Analytics & Insights",
+    "location": "Pune (Hybrid)",
+    "seniority": "Mid-level",
+    "min_years": 3,
+    "required_skills": ["Python", "Statistics", "Machine learning (scikit-learn, XGBoost)", "SQL", "A/B testing", "pandas", "Data visualization"],
+    "nice_to_have": ["Causal inference", "Time-series forecasting", "Tableau / Power BI", "Experiment design"],
+    "description": "Turn business questions into analyses and predictive models. You will design and analyze A/B tests, build churn and demand-forecasting models, present insights to product leaders and partner with data engineers on feature pipelines. Strong statistical thinking matters more than deep-learning experience."
+  },
+  {
+    "id": "JOB-004",
+    "title": "GenAI / LLM Engineer",
+    "department": "AI Platform",
+    "location": "Remote",
+    "seniority": "Mid-Senior",
+    "min_years": 3,
+    "required_skills": ["Python", "LLM APIs (OpenAI/Anthropic/open models)", "LangChain or LangGraph", "RAG and vector databases", "Prompt engineering", "LLM evaluation"],
+    "nice_to_have": ["Fine-tuning (LoRA)", "PyTorch", "Hugging Face", "Agentic workflows", "LangSmith"],
+    "description": "Build production LLM features: retrieval-augmented generation over company documents, tool-calling agents and multi-step agent workflows. You will choose embedding models and vector stores (pgvector, Pinecone), set up evaluation datasets and tracing, and ship features through FastAPI services."
+  },
+  {
+    "id": "JOB-005",
+    "title": "DevOps / Site Reliability Engineer",
+    "department": "Infrastructure",
+    "location": "Hyderabad (On-site)",
+    "seniority": "Mid-Senior",
+    "min_years": 4,
+    "required_skills": ["Kubernetes", "Terraform", "AWS", "CI/CD (GitHub Actions/Jenkins)", "Linux", "Monitoring (Prometheus/Grafana)"],
+    "nice_to_have": ["Helm", "ArgoCD", "Go or Python scripting", "Incident management", "Cost optimization"],
+    "description": "Keep our platform reliable and fast to ship. Own Kubernetes clusters on AWS EKS, infrastructure as code with Terraform, deployment pipelines, alerting and on-call runbooks. Drive SLOs, post-incident reviews and cloud cost reduction."
+  },
+  {
+    "id": "JOB-006",
+    "title": "Data Engineer",
+    "department": "Data Platform",
+    "location": "Remote (India)",
+    "seniority": "Mid-level",
+    "min_years": 3,
+    "required_skills": ["SQL", "Python", "Apache Spark", "Airflow", "ETL/ELT pipelines", "Data warehousing (Snowflake/BigQuery/Redshift)"],
+    "nice_to_have": ["dbt", "Kafka / streaming", "Delta Lake", "Data quality tools (Great Expectations)"],
+    "description": "Build and operate batch and streaming pipelines that move terabytes of event data into our warehouse. Model data with dbt, orchestrate jobs in Airflow, optimize Spark jobs and own data quality checks so analysts and data scientists can trust the numbers."
+  },
+  {
+    "id": "JOB-007",
+    "title": "Mobile Engineer (Android / iOS)",
+    "department": "Mobile",
+    "location": "Mumbai (Hybrid)",
+    "seniority": "Mid-level",
+    "min_years": 3,
+    "required_skills": ["Kotlin or Swift", "Android SDK or iOS (UIKit/SwiftUI)", "Mobile app architecture (MVVM)", "REST APIs", "App Store / Play Store releases"],
+    "nice_to_have": ["Jetpack Compose", "Flutter or React Native", "Offline-first sync", "Firebase"],
+    "description": "Ship features in our consumer mobile apps used by 2M+ users. Build native screens with Jetpack Compose or SwiftUI, own app performance and crash-free rate, and manage release trains to the Play Store and App Store."
+  },
+  {
+    "id": "JOB-008",
+    "title": "UI/UX Product Designer",
+    "department": "Design",
+    "location": "Bengaluru (Hybrid)",
+    "seniority": "Mid-level",
+    "min_years": 3,
+    "required_skills": ["Figma", "User research", "Wireframing and prototyping", "Interaction design", "Design systems", "Usability testing"],
+    "nice_to_have": ["Motion design", "Basic HTML/CSS", "Accessibility", "B2B SaaS experience"],
+    "description": "Own the end-to-end design of product features: discovery interviews, journey maps, wireframes, high-fidelity Figma prototypes and usability tests. Maintain and grow our design system together with frontend engineers."
+  },
+  {
+    "id": "JOB-009",
+    "title": "QA Automation Engineer",
+    "department": "Quality Engineering",
+    "location": "Chennai (Hybrid)",
+    "seniority": "Mid-level",
+    "min_years": 2,
+    "required_skills": ["Test automation (Selenium/Playwright/Cypress)", "Java or Python or JavaScript", "API testing (Postman/RestAssured)", "Test planning", "CI integration"],
+    "nice_to_have": ["Performance testing (JMeter/k6)", "Appium", "BDD (Cucumber)", "ISTQB"],
+    "description": "Build and maintain automated UI and API test suites, integrate them into CI pipelines, write test plans for new features and drive regression quality. You will work with developers to shift testing left and reduce flaky tests."
+  },
+  {
+    "id": "JOB-010",
+    "title": "Cloud Security Engineer",
+    "department": "Security",
+    "location": "Remote",
+    "seniority": "Senior",
+    "min_years": 5,
+    "required_skills": ["Cloud security (AWS/Azure/GCP)", "IAM and identity", "Threat modeling", "Vulnerability management", "SIEM / incident response", "Network security"],
+    "nice_to_have": ["CISSP / OSCP / AWS Security Specialty", "Penetration testing", "Compliance (SOC 2, ISO 27001)", "Security automation in Python"],
+    "description": "Protect our cloud environment: design least-privilege IAM, run threat models with engineering teams, manage vulnerability scanning and patching, investigate alerts in the SIEM and lead incident response. Help us pass SOC 2 and ISO 27001 audits."
+  }
+]

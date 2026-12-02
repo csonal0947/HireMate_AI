@@ -1,0 +1,172 @@
+"""FastAPI backend for the HireMate dashboard.
+
+Run locally:  uvicorn hiremate.api:app --reload
+"""
+
+import logging
+import uuid
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Literal
+
+from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from langgraph.types import Command
+from pydantic import BaseModel, EmailStr, Field
+
+from hiremate import config, store
+from hiremate.graph import get_graph
+from hiremate.rag import load_jobs, seed_jobs
+
+logging.basicConfig(level=logging.INFO)
+log = logging.getLogger("hiremate")
+
+FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    store.init_db()
+    log.info("Seeded %d job descriptions into pgvector", seed_jobs())
+    get_graph()  # creates the checkpoint tables
+    yield
+
+
+app = FastAPI(title="HireMate AI", version="1.0.0", lifespan=lifespan)
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
+
+# --------------------------------------------------------------------------------------
+# Graph helpers
+# --------------------------------------------------------------------------------------
+def _config(thread_id: str, name: str = "") -> dict:
+    return {
+        "configurable": {"thread_id": thread_id},
+        "run_name": "hiremate_workflow",
+        "tags": ["hiremate", "dashboard"],
+        "metadata": {"thread_id": thread_id, "candidate": name},
+    }
+
+
+def _sync_status(thread_id: str) -> None:
+    """Copy the latest checkpoint status into the applications index table."""
+    snapshot = get_graph().get_state(_config(thread_id))
+    values = snapshot.values
+    match = values.get("match") or {}
+    if snapshot.interrupts:
+        step = snapshot.interrupts[0].value["step"]
+        status = "awaiting_shortlist_approval" if step == "shortlist" else "awaiting_email_approval"
+    else:
+        status = values.get("status", "processing")
+    store.update_application(
+        thread_id,
+        status=status,
+        job_id=match.get("job_id"),
+        job_title=match.get("job_title"),
+        match_score=match.get("match_score"),
+        error=None,
+    )
+
+
+def _run(thread_id: str, payload, name: str = "") -> None:
+    try:
+        get_graph().invoke(payload, _config(thread_id, name))
+        _sync_status(thread_id)
+    except Exception as exc:  # noqa: BLE001
+        log.exception("Workflow %s failed", thread_id)
+        store.update_application(thread_id, status="error", error=str(exc)[:500])
+
+
+# --------------------------------------------------------------------------------------
+# API
+# --------------------------------------------------------------------------------------
+class ApplicationIn(BaseModel):
+    candidate_name: str = Field(min_length=1, max_length=120)
+    candidate_email: EmailStr
+    resume: str = Field(min_length=50, max_length=20000)
+
+
+class Decision(BaseModel):
+    action: Literal["approve", "edit", "reject"]
+    note: str | None = None
+    # shortlist edits
+    job_id: str | None = None
+    match_score: int | None = Field(default=None, ge=0, le=100)
+    # email edits
+    subject: str | None = None
+    body: str | None = None
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True, "llm": config.LLM_MODEL, "supervisor_mode": config.SUPERVISOR_MODE}
+
+
+@app.get("/api/jobs")
+def jobs():
+    return load_jobs()
+
+
+@app.post("/api/applications", status_code=202)
+def create_application(body: ApplicationIn, background: BackgroundTasks):
+    thread_id = str(uuid.uuid4())
+    store.create_application(thread_id, body.candidate_name, body.candidate_email)
+    background.add_task(_run, thread_id, body.model_dump(mode="json") | {"history": []}, body.candidate_name)
+    return {"thread_id": thread_id, "status": "processing"}
+
+
+@app.get("/api/applications")
+def list_applications(status: str | None = None):
+    return store.list_applications(status)
+
+
+@app.get("/api/approvals")
+def pending_approvals():
+    return store.list_applications("awaiting_%")
+
+
+@app.get("/api/applications/{thread_id}")
+def get_application(thread_id: str):
+    app_row = store.get_application(thread_id)
+    if not app_row:
+        raise HTTPException(404, "Application not found")
+    snapshot = get_graph().get_state(_config(thread_id))
+    return {
+        **app_row,
+        "state": snapshot.values,
+        "pending": snapshot.interrupts[0].value if snapshot.interrupts else None,
+        "next_nodes": list(snapshot.next),
+    }
+
+
+@app.post("/api/applications/{thread_id}/decision", status_code=202)
+def decide(thread_id: str, decision: Decision, background: BackgroundTasks):
+    app_row = store.get_application(thread_id)
+    if not app_row:
+        raise HTTPException(404, "Application not found")
+    if not app_row["status"].startswith("awaiting_"):
+        raise HTTPException(409, f"Nothing to approve (status: {app_row['status']})")
+    store.update_application(thread_id, status="processing")
+    background.add_task(
+        _run, thread_id, Command(resume=decision.model_dump(exclude_none=True)), app_row["candidate_name"]
+    )
+    return {"thread_id": thread_id, "status": "processing"}
+
+
+@app.get("/api/outbox")
+def outbox():
+    return store.list_outbox()
+
+
+# Serve the built React dashboard (single service deploy on Render).
+if FRONTEND_DIST.exists():
+    app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def spa(path: str):
+        file = (FRONTEND_DIST / path).resolve()
+        if path and file.is_file() and file.is_relative_to(FRONTEND_DIST):
+            return FileResponse(file)
+        return FileResponse(FRONTEND_DIST / "index.html")
