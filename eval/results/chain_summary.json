@@ -1,0 +1,9 @@
+{
+  "experiment": "hiremate-chain-fdec81a0",
+  "target": "chain",
+  "llm": "anthropic:claude-opus-5-5",
+  "n_examples": 20,
+  "match_accuracy": 1.0,
+  "recall_at_3": 1.0,
+  "misses": []
+}

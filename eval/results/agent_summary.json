@@ -1,0 +1,9 @@
+{
+  "experiment": "hiremate-agent-1b13e68e",
+  "target": "agent",
+  "llm": "anthropic:claude-opus-5-5",
+  "n_examples": 20,
+  "match_accuracy": 1.0,
+  "recall_at_3": 1.0,
+  "misses": []
+}

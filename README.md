@@ -61,14 +61,21 @@ The script uploads the dataset to LangSmith as `hiremate-resume-matching`, runs 
 | `match_accuracy` | the chosen job equals the labelled job |
 | `recall_at_3` | pgvector returned the correct job among the 3 candidates sent to the LLM |
 
-**Results**
+**Results** (LangSmith, December 2026, `claude-opus-5-5` at effort `low`, `bge-small-en-v1.5` embeddings)
 
-- Embedding retrieval alone (`BAAI/bge-small-en-v1.5`, measured locally): **19/20 correct at top-1 (95%)** and **20/20 at top-3 (100%)**. The single top-1 miss is the UI engineer with a design background, who ranks the Product Designer role first. Sending the top 3 to the LLM is meant to fix exactly this case.
-- LLM matching accuracy (LangSmith): _not run yet. Run `python -m eval.run_eval` and paste the `match_accuracy` from `eval/results/chain_summary.json` here._
+> **Evaluated on 20 labelled test resumes: 100% match accuracy (20/20) for both the RAG chain and the tool-calling matcher agent, with 100% recall@3 from pgvector.**
 
-<!-- After running the eval, replace the line above, e.g.:
-- **Evaluated on 20 test resumes in LangSmith: XX% match accuracy (chain), YY% (tool-calling agent), 100% recall@3.**
--->
+| Approach | Match accuracy | Median latency | Experiment |
+|---|---|---|---|
+| Vector search only (top-1, no LLM) | 95% (19/20) | <0.1 s | measured locally |
+| RAG chain (top-3 + Claude re-ranks) | **100% (20/20)** | 3.8 s | `hiremate-chain-fdec81a0` |
+| Tool-calling matcher agent | **100% (20/20)** | 4.8 s | `hiremate-agent-1b13e68e` |
+
+- The LLM step fixes the one case vector search gets wrong: the UI engineer with a design background, whom embeddings alone rank closest to the Product Designer role.
+- All 20 agent runs finished through real tool calls (`search_jobs` / `get_job_details`); the RAG-chain fallback was never needed.
+- Caveat: 20 resumes across 10 fairly distinct roles is a small test. A harder set (more overlapping roles, noisy real resumes) is the next step before trusting these numbers in production.
+
+Raw summaries: [`eval/results/`](eval/results).
 
 ### LangSmith trace
 
