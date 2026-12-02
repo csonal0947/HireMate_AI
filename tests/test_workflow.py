@@ -13,6 +13,7 @@ from langgraph.types import Command
 import hiremate.graph as g
 from hiremate import config, store
 from hiremate.agents.supervisor import allowed_next
+from hiremate.rag import seed_job_rows
 
 
 @pytest.fixture(autouse=True)
@@ -46,6 +47,7 @@ def fake_agents(monkeypatch):
         },
     )
     store.init_db()
+    seed_job_rows()  # the shortlist 'edit' test picks JOB-004 from the jobs table
 
 
 def _new_graph():

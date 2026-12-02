@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
+import JobsPanel from "./Jobs.jsx";
 import { SAMPLES } from "./samples.js";
 
 const STATUS_LABEL = {
@@ -75,12 +76,14 @@ export default function App() {
     }
   }, [notify]);
 
+  const reloadJobs = useCallback(() => api.jobs().then(setJobs).catch(() => {}), []);
+
   useEffect(() => {
-    api.jobs().then(setJobs).catch(() => {});
+    reloadJobs();
     refresh();
     const id = setInterval(refresh, 3000);
     return () => clearInterval(id);
-  }, [refresh]);
+  }, [refresh, reloadJobs]);
 
   const pending = apps.filter((a) => a.status.startsWith("awaiting"));
   const processing = apps.filter((a) => a.status === "processing").length;
@@ -116,6 +119,9 @@ export default function App() {
             <button className={tab === "outbox" ? "active" : ""} onClick={() => setTab("outbox")}>
               Sent emails
             </button>
+            <button className={tab === "jobs" ? "active" : ""} onClick={() => setTab("jobs")}>
+              Jobs <span className="count">{jobs.length}</span>
+            </button>
           </nav>
 
           {tab === "pending" &&
@@ -129,6 +135,7 @@ export default function App() {
 
           {tab === "all" && <ApplicationsTable apps={apps} onOpen={setSelected} />}
           {tab === "outbox" && <Outbox emails={outbox} />}
+          {tab === "jobs" && <JobsPanel notify={notify} onChanged={reloadJobs} />}
         </main>
       </div>
 

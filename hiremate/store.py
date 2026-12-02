@@ -6,6 +6,8 @@ The LangGraph checkpoint tables (managed by PostgresSaver) hold the real workflo
 
 from functools import lru_cache
 
+from psycopg.types.json import Jsonb
+
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
@@ -21,6 +23,20 @@ CREATE TABLE IF NOT EXISTS applications (
     job_title       TEXT,
     match_score     INT,
     error           TEXT,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS jobs (
+    id              TEXT PRIMARY KEY,
+    title           TEXT NOT NULL,
+    department      TEXT NOT NULL,
+    location        TEXT NOT NULL,
+    seniority       TEXT NOT NULL,
+    min_years       INT NOT NULL,
+    required_skills JSONB NOT NULL,
+    nice_to_have    JSONB NOT NULL,
+    description     TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'open',
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -106,3 +122,65 @@ def save_email(thread_id: str, to_email: str, subject: str, body: str, kind: str
 def list_outbox() -> list[dict]:
     with get_pool().connection() as conn:
         return conn.execute("SELECT * FROM email_outbox ORDER BY sent_at DESC").fetchall()
+
+
+# --------------------------------------------------------------------------------------
+# Jobs (the source of truth for open roles; pgvector holds their embeddings)
+# --------------------------------------------------------------------------------------
+JOB_FIELDS = ("title", "department", "location", "seniority", "min_years",
+              "required_skills", "nice_to_have", "description")
+
+
+def _job_params(job: dict) -> tuple:
+    return tuple(Jsonb(job[f]) if f in ("required_skills", "nice_to_have") else job[f] for f in JOB_FIELDS)
+
+
+def count_jobs() -> int:
+    with get_pool().connection() as conn:
+        return conn.execute("SELECT count(*) AS n FROM jobs").fetchone()["n"]
+
+
+def list_jobs(include_closed: bool = False) -> list[dict]:
+    query = "SELECT * FROM jobs" + ("" if include_closed else " WHERE status = 'open'")
+    with get_pool().connection() as conn:
+        return conn.execute(query + " ORDER BY id").fetchall()
+
+
+def get_job(job_id: str) -> dict | None:
+    with get_pool().connection() as conn:
+        return conn.execute("SELECT * FROM jobs WHERE id = %s", (job_id,)).fetchone()
+
+
+def insert_job(job: dict, job_id: str | None = None) -> dict:
+    """Insert a job; without `job_id` the next free JOB-NNN id is assigned."""
+    cols = ", ".join(JOB_FIELDS)
+    marks = ", ".join(["%s"] * len(JOB_FIELDS))
+    with get_pool().connection() as conn, conn.transaction():
+        if job_id is None:
+            # Serialise id assignment so two recruiters can't get the same new id.
+            conn.execute("LOCK TABLE jobs IN SHARE ROW EXCLUSIVE MODE")
+            row = conn.execute(
+                "SELECT COALESCE(MAX(substring(id FROM 5)::int), 0) + 1 AS n FROM jobs WHERE id ~ '^JOB-[0-9]+$'"
+            ).fetchone()
+            job_id = f"JOB-{row['n']:03d}"
+        return conn.execute(
+            f"INSERT INTO jobs (id, {cols}) VALUES (%s, {marks}) RETURNING *",
+            (job_id, *_job_params(job)),
+        ).fetchone()
+
+
+def update_job(job_id: str, job: dict) -> dict | None:
+    sets = ", ".join(f"{f} = %s" for f in JOB_FIELDS)
+    with get_pool().connection() as conn:
+        return conn.execute(
+            f"UPDATE jobs SET {sets}, updated_at = now() WHERE id = %s RETURNING *",
+            (*_job_params(job), job_id),
+        ).fetchone()
+
+
+def set_job_status(job_id: str, status: str) -> dict | None:
+    with get_pool().connection() as conn:
+        return conn.execute(
+            "UPDATE jobs SET status = %s, updated_at = now() WHERE id = %s RETURNING *",
+            (status, job_id),
+        ).fetchone()

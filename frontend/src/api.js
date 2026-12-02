@@ -13,6 +13,11 @@ async function request(path, options = {}) {
 
 export const api = {
   jobs: () => request("/jobs"),
+  allJobs: () => request("/jobs?include_closed=true"),
+  createJob: (job) => request("/jobs", { method: "POST", body: JSON.stringify(job) }),
+  updateJob: (id, job) => request(`/jobs/${id}`, { method: "PUT", body: JSON.stringify(job) }),
+  closeJob: (id) => request(`/jobs/${id}/close`, { method: "POST" }),
+  reopenJob: (id) => request(`/jobs/${id}/reopen`, { method: "POST" }),
   applications: () => request("/applications"),
   application: (id) => request(`/applications/${id}`),
   create: (data) => request("/applications", { method: "POST", body: JSON.stringify(data) }),

@@ -14,18 +14,19 @@ from langchain_core.runnables import RunnableLambda, RunnablePassthrough
 from langchain_postgres import PGVector
 from pydantic import BaseModel, Field
 
-from hiremate import config
+from hiremate import config, store
 from hiremate.llm import get_embeddings, get_llm, structured
 
 JOBS_FILE = Path(__file__).parent / "data" / "jobs.json"
 
 
-def load_jobs() -> list[dict]:
-    return json.loads(JOBS_FILE.read_text())
+def load_jobs(include_closed: bool = False) -> list[dict]:
+    """Jobs from the database (open ones by default). jobs.json is only the starting set."""
+    return store.list_jobs(include_closed)
 
 
-@lru_cache(maxsize=1)
 def jobs_by_id() -> dict[str, dict]:
+    """Open jobs keyed by id (read fresh each call, so recruiter edits apply immediately)."""
     return {job["id"]: job for job in load_jobs()}
 
 
@@ -48,9 +49,20 @@ def get_vector_store() -> PGVector:
     )
 
 
-def seed_jobs() -> int:
-    """Embed every job description and upsert it into pgvector (idempotent)."""
-    jobs = load_jobs()
+def seed_job_rows() -> int:
+    """First start only: copy data/jobs.json into the jobs table. Returns rows inserted."""
+    if store.count_jobs():
+        return 0
+    jobs = json.loads(JOBS_FILE.read_text())
+    for job in jobs:
+        store.insert_job(job, job_id=job["id"])
+    return len(jobs)
+
+
+def index_jobs(jobs: list[dict]) -> None:
+    """Embed jobs and upsert them into pgvector (same id = replaced)."""
+    if not jobs:
+        return
     docs = [
         Document(
             page_content=job_to_text(job),
@@ -59,7 +71,22 @@ def seed_jobs() -> int:
         for job in jobs
     ]
     get_vector_store().add_documents(docs, ids=[job["id"] for job in jobs])
-    return len(docs)
+
+
+def unindex_jobs(job_ids: list[str]) -> None:
+    """Remove jobs from pgvector so the matcher can no longer find them."""
+    if job_ids:
+        get_vector_store().delete(ids=job_ids)
+
+
+def seed_jobs() -> int:
+    """Make pgvector mirror the jobs table: index open jobs, drop closed ones. Idempotent."""
+    seed_job_rows()
+    all_jobs = load_jobs(include_closed=True)
+    open_jobs = [job for job in all_jobs if job["status"] == "open"]
+    index_jobs(open_jobs)
+    unindex_jobs([job["id"] for job in all_jobs if job["status"] != "open"])
+    return len(open_jobs)
 
 
 def retrieve_jobs(resume: str, k: int | None = None) -> list[tuple[Document, float]]:

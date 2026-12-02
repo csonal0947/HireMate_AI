@@ -8,7 +8,8 @@ HireMate AI screens resumes, matches them to open jobs and writes candidate emai
 
 | Concept | Where it lives |
 |---|---|
-| **LangChain RAG** (pgvector) | [`hiremate/rag.py`](hiremate/rag.py): 10 job descriptions embedded in Postgres + an LCEL matching chain |
+| **LangChain RAG** (pgvector) | [`hiremate/rag.py`](hiremate/rag.py): job descriptions embedded in Postgres + an LCEL matching chain |
+| **Jobs tab** | recruiters add, edit, close and reopen roles from the dashboard; pgvector is re-indexed instantly |
 | **Multi-agent system** | [`hiremate/agents/`](hiremate/agents): screener, matcher, email writer + a supervisor |
 | **Tool calling** | [`hiremate/tools.py`](hiremate/tools.py): `search_jobs`, `get_job_details`, `send_email`; the matcher is a tool-calling agent |
 | **Human-in-the-loop** | [`hiremate/graph.py`](hiremate/graph.py): `interrupt()` before **shortlist** and before **send email** (Approve / Edit / Reject) |
@@ -47,6 +48,19 @@ flowchart LR
 7. **send_email** tool writes the approved email to the `email_outbox` table (a safe stand-in for SMTP).
 
 Resuming is a single call: `graph.invoke(Command(resume={"action": "approve"}), {"configurable": {"thread_id": ...}})`.
+
+### Managing jobs (Jobs tab)
+
+Open roles live in the `jobs` table in Postgres. [`hiremate/data/jobs.json`](hiremate/data/jobs.json) is only the starting set, copied in on the very first start.
+
+| Action in the Jobs tab | What happens |
+|---|---|
+| **+ New job** | Saved with the next id (`JOB-011`, ...), embedded and added to pgvector. The matcher can pick it for the next applicant. |
+| **Edit** (skills, years, description, ...) | Re-embedded with the new text, so matching uses the new requirements right away. |
+| **Close** | Removed from pgvector; the matcher and the shortlist "Edit" dropdown stop offering it. Past applications keep their history. |
+| **Reopen** | Embedded and searchable again. |
+
+Required skills decide the match (they become the matched/missing skills on the approval card); nice-to-have skills only raise the score. No redeploy is needed. Re-run the evaluation after big changes to the job list, because its labels refer to the original 10 jobs.
 
 ---
 
@@ -151,7 +165,10 @@ pytest -q
 | `GET` | `/api/applications/{thread_id}` | full graph state, pending interrupt payload, agent timeline |
 | `POST` | `/api/applications/{thread_id}/decision` | `{action: approve\|edit\|reject, job_id?, note?, subject?, body?}` → resumes the graph |
 | `GET` | `/api/outbox` | emails sent after approval |
-| `GET` | `/api/jobs` | the 10 job descriptions |
+| `GET` | `/api/jobs` | open jobs (`?include_closed=true` for all) |
+| `POST` | `/api/jobs` | add a job → embedded into pgvector immediately |
+| `PUT` | `/api/jobs/{job_id}` | edit a job → re-embedded |
+| `POST` | `/api/jobs/{job_id}/close` · `/reopen` | remove from / return to matching |
 
 Interactive docs: `http://localhost:8000/docs`.
 
@@ -179,9 +196,9 @@ hiremate/
   state.py           LangGraph state (with an append-only audit history)
   agents/            screener, matcher (tool calling), email_writer, supervisor
   graph.py           StateGraph, interrupt() gates, PostgresSaver
-  store.py           connection pool, applications index, email outbox
+  store.py           connection pool, jobs table, applications index, email outbox
   api.py             FastAPI app (+ serves the React build)
-  data/jobs.json     10 job descriptions
+  data/jobs.json     starting set of 10 jobs (copied into the jobs table on first start)
 eval/                20 labelled resumes + LangSmith evaluation
 frontend/            React (Vite) dashboard
 tests/               offline workflow tests

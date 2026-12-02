@@ -14,12 +14,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from langgraph.types import Command
-from pydantic import BaseModel, EmailStr, Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, EmailStr, Field, TypeAdapter, ValidationError, field_validator
 
 from hiremate import config, store
 from hiremate.graph import get_graph
 from hiremate.pdf import MAX_BYTES, ResumePDFError, extract_resume_text
-from hiremate.rag import load_jobs, seed_jobs
+from hiremate.rag import index_jobs, load_jobs, seed_jobs, unindex_jobs
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("hiremate")
@@ -30,7 +30,7 @@ FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     store.init_db()
-    log.info("Seeded %d job descriptions into pgvector", seed_jobs())
+    log.info("Indexed %d open jobs in pgvector", seed_jobs())
     get_graph()  # creates the checkpoint tables
     yield
 
@@ -105,9 +105,84 @@ def health():
     return {"ok": True, "llm": config.LLM_MODEL, "supervisor_mode": config.SUPERVISOR_MODE}
 
 
+# --------------------------------------------------------------------------------------
+# Jobs (recruiters add / edit / close roles from the dashboard)
+# --------------------------------------------------------------------------------------
+Seniority = Literal["Junior", "Mid-level", "Mid-Senior", "Senior", "Lead"]
+
+
+class JobIn(BaseModel):
+    title: str = Field(min_length=2, max_length=120)
+    department: str = Field(min_length=1, max_length=80)
+    location: str = Field(min_length=1, max_length=120)
+    seniority: Seniority
+    min_years: int = Field(ge=0, le=40)
+    required_skills: list[str] = Field(min_length=1, max_length=30)
+    nice_to_have: list[str] = Field(default_factory=list, max_length=30)
+    description: str = Field(min_length=20, max_length=4000)
+
+    @field_validator("title", "department", "location", "description")
+    @classmethod
+    def _strip(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("required_skills", "nice_to_have")
+    @classmethod
+    def _clean_skills(cls, skills: list[str]) -> list[str]:
+        seen, cleaned = set(), []
+        for skill in (s.strip() for s in skills):
+            if skill and len(skill) <= 80 and skill.lower() not in seen:
+                seen.add(skill.lower())
+                cleaned.append(skill)
+        return cleaned
+
+
+def _require_job(job_id: str) -> dict:
+    job = store.get_job(job_id)
+    if not job:
+        raise HTTPException(404, "Job not found")
+    return job
+
+
 @app.get("/api/jobs")
-def jobs():
-    return load_jobs()
+def jobs(include_closed: bool = False):
+    return load_jobs(include_closed)
+
+
+@app.post("/api/jobs", status_code=201)
+def create_job(body: JobIn):
+    if not body.required_skills:
+        raise HTTPException(422, "Add at least one required skill.")
+    job = store.insert_job(body.model_dump())
+    index_jobs([job])  # searchable by the matcher immediately
+    return job
+
+
+@app.put("/api/jobs/{job_id}")
+def edit_job(job_id: str, body: JobIn):
+    _require_job(job_id)
+    if not body.required_skills:
+        raise HTTPException(422, "Add at least one required skill.")
+    job = store.update_job(job_id, body.model_dump())
+    if job["status"] == "open":
+        index_jobs([job])  # re-embed with the new requirements
+    return job
+
+
+@app.post("/api/jobs/{job_id}/close")
+def close_job(job_id: str):
+    _require_job(job_id)
+    job = store.set_job_status(job_id, "closed")
+    unindex_jobs([job_id])  # the matcher can no longer pick it
+    return job
+
+
+@app.post("/api/jobs/{job_id}/reopen")
+def reopen_job(job_id: str):
+    _require_job(job_id)
+    job = store.set_job_status(job_id, "open")
+    index_jobs([job])
+    return job
 
 
 def _start(body: ApplicationIn, background: BackgroundTasks, extra: dict | None = None) -> dict:
