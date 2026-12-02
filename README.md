@@ -2,6 +2,8 @@
 
 HireMate AI screens resumes, matches them to open jobs and writes candidate emails. A **human approves every important decision**. It is built with **LangChain, LangGraph, PostgreSQL/pgvector, LangSmith, FastAPI and React**.
 
+**Live demo:** https://hiremate-ai-vtxs.onrender.com (free Render instance: the first load after a quiet period can take up to a minute while it wakes up)
+
 ![HireMate AI dashboard: an application matched to the GenAI / LLM Engineer role (score 93) with its interview email sent after human approval](docs/dashboard.png)
 
 | Concept | Where it lives |
@@ -155,7 +157,7 @@ Interactive docs: `http://localhost:8000/docs`.
 
 ## Deploy on Render
 
-1. Push this repo to GitHub (done).
+1. Push this repo to GitHub (done; live at https://hiremate-ai-vtxs.onrender.com).
 2. Render dashboard → **New → Blueprint** → select the repo. `render.yaml` creates a **Postgres database** and a **Docker web service** (the React build is served by FastAPI).
 3. Enter `ANTHROPIC_API_KEY` and `LANGSMITH_API_KEY` when prompted.
 4. Open the service URL. The jobs are embedded into pgvector on first start.
