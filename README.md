@@ -37,6 +37,7 @@ flowchart LR
     PG -.-> HR2
 ```
 
+0. **Upload**: the recruiter uploads the resume as a **PDF** (or pastes text). [`hiremate/pdf.py`](hiremate/pdf.py) extracts the text with `pypdf`, rejecting non-PDFs, password-protected or scanned (image-only) files, and anything over 5 MB / 10 pages.
 1. **Screener** extracts role, years of experience, skills, red flags and a `qualified` flag (structured output).
 2. **Supervisor** decides who runs next. Workflow rules define which steps are *legal*; an LLM chooses among them and explains why (e.g. an unqualified candidate skips matching and goes straight to a polite rejection). Illegal choices fall back to the rule default.
 3. **Matcher** is a LangChain `create_agent` tool-calling agent. It calls `search_jobs` (pgvector similarity search) and `get_job_details`, then returns a `JobMatch` (job, 0-100 score, matched/missing skills, reasoning). If its answer is invalid it falls back to the plain RAG chain.
@@ -143,7 +144,8 @@ pytest -q
 
 | Method | Path | Description |
 |---|---|---|
-| `POST` | `/api/applications` | `{candidate_name, candidate_email, resume}` → starts a workflow (runs in background) |
+| `POST` | `/api/applications/upload` | multipart form: `candidate_name`, `candidate_email`, `resume_pdf` (text-based PDF, ≤ 5 MB / 10 pages) → extracts the text and starts a workflow |
+| `POST` | `/api/applications` | `{candidate_name, candidate_email, resume}` (plain text) → starts a workflow (runs in background) |
 | `GET` | `/api/approvals` | workflows paused at a human gate |
 | `GET` | `/api/applications` | all applications with status / best match |
 | `GET` | `/api/applications/{thread_id}` | full graph state, pending interrupt payload, agent timeline |

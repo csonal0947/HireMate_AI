@@ -9,6 +9,7 @@ class HireState(TypedDict, total=False):
     candidate_name: str
     candidate_email: str
     resume: str
+    resume_filename: str  # set when the resume was uploaded as a PDF
 
     # Agent outputs
     screening: dict  # screener agent

@@ -9,15 +9,16 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from langgraph.types import Command
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, TypeAdapter, ValidationError
 
 from hiremate import config, store
 from hiremate.graph import get_graph
+from hiremate.pdf import MAX_BYTES, ResumePDFError, extract_resume_text
 from hiremate.rag import load_jobs, seed_jobs
 
 logging.basicConfig(level=logging.INFO)
@@ -109,12 +110,44 @@ def jobs():
     return load_jobs()
 
 
-@app.post("/api/applications", status_code=202)
-def create_application(body: ApplicationIn, background: BackgroundTasks):
+def _start(body: ApplicationIn, background: BackgroundTasks, extra: dict | None = None) -> dict:
     thread_id = str(uuid.uuid4())
     store.create_application(thread_id, body.candidate_name, body.candidate_email)
-    background.add_task(_run, thread_id, body.model_dump(mode="json") | {"history": []}, body.candidate_name)
+    payload = body.model_dump(mode="json") | {"history": []} | (extra or {})
+    background.add_task(_run, thread_id, payload, body.candidate_name)
     return {"thread_id": thread_id, "status": "processing"}
+
+
+@app.post("/api/applications", status_code=202)
+def create_application(body: ApplicationIn, background: BackgroundTasks):
+    """Start a workflow from a pasted plain-text resume."""
+    return _start(body, background)
+
+
+_email = TypeAdapter(EmailStr)
+
+
+@app.post("/api/applications/upload", status_code=202)
+def upload_application(
+    background: BackgroundTasks,
+    candidate_name: str = Form(..., min_length=1, max_length=120),
+    candidate_email: str = Form(...),
+    resume_pdf: UploadFile = File(..., description="Resume as a text-based PDF (max 5 MB)"),
+):
+    """Start a workflow from an uploaded PDF resume."""
+    try:
+        email = _email.validate_python(candidate_email)
+    except ValidationError:
+        raise HTTPException(422, "Please enter a valid email address.")
+    if not (resume_pdf.filename or "").lower().endswith(".pdf"):
+        raise HTTPException(415, "Please upload the resume as a .pdf file.")
+    data = resume_pdf.file.read(MAX_BYTES + 1)
+    try:
+        text = extract_resume_text(data)
+    except ResumePDFError as exc:
+        raise HTTPException(422, str(exc))
+    body = ApplicationIn(candidate_name=candidate_name, candidate_email=email, resume=text)
+    return _start(body, background, {"resume_filename": resume_pdf.filename})
 
 
 @app.get("/api/applications")

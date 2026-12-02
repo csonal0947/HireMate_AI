@@ -108,19 +108,56 @@ function Empty({ text }) {
   return <div className="empty">{text}</div>;
 }
 
+const MAX_PDF_MB = 5;
+
 function NewApplication({ onCreated }) {
   const blank = { candidate_name: "", candidate_email: "", resume: "" };
   const [form, setForm] = useState(blank);
+  const [mode, setMode] = useState("pdf"); // pdf | text
+  const [file, setFile] = useState(null);
+  const [fileKey, setFileKey] = useState(0); // remount the file input to clear it
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
 
+  const pickFile = (e) => {
+    const f = e.target.files?.[0] || null;
+    setMsg("");
+    if (f && !f.name.toLowerCase().endsWith(".pdf")) {
+      setMsg("Error: please choose a .pdf file.");
+      setFile(null);
+      setFileKey((k) => k + 1);
+      return;
+    }
+    if (f && f.size > MAX_PDF_MB * 1024 * 1024) {
+      setMsg(`Error: PDF is larger than ${MAX_PDF_MB} MB.`);
+      setFile(null);
+      setFileKey((k) => k + 1);
+      return;
+    }
+    setFile(f);
+  };
+
   const submit = async (e) => {
     e.preventDefault();
+    if (mode === "pdf" && !file) {
+      setMsg("Error: please choose a PDF resume.");
+      return;
+    }
     setBusy(true);
     setMsg("");
     try {
-      await api.create(form);
+      if (mode === "pdf") {
+        const fd = new FormData();
+        fd.append("candidate_name", form.candidate_name);
+        fd.append("candidate_email", form.candidate_email);
+        fd.append("resume_pdf", file);
+        await api.upload(fd);
+      } else {
+        await api.create(form);
+      }
       setForm(blank);
+      setFile(null);
+      setFileKey((k) => k + 1);
       setMsg("Submitted - the agents are screening and matching this resume.");
       onCreated();
     } catch (err) {
@@ -135,22 +172,6 @@ function NewApplication({ onCreated }) {
   return (
     <aside className="card form">
       <h2>New application</h2>
-      <div className="samples">
-        <span>Try a sample:</span>
-        {SAMPLES.map((s) => (
-          <button
-            key={s.label}
-            type="button"
-            className="chip"
-            onClick={() => {
-              const { label, ...rest } = s;
-              setForm(rest);
-            }}
-          >
-            {s.label}
-          </button>
-        ))}
-      </div>
       <form onSubmit={submit}>
         <label>
           Candidate name
@@ -160,14 +181,60 @@ function NewApplication({ onCreated }) {
           Email
           <input type="email" value={form.candidate_email} onChange={set("candidate_email")} required />
         </label>
-        <label>
-          Resume (plain text)
-          <textarea rows={11} value={form.resume} onChange={set("resume")} required minLength={50} />
-        </label>
+
+        <div className="mode" role="tablist" aria-label="Resume input">
+          <button type="button" role="tab" aria-selected={mode === "pdf"} className={mode === "pdf" ? "active" : ""} onClick={() => setMode("pdf")}>
+            Upload PDF
+          </button>
+          <button type="button" role="tab" aria-selected={mode === "text"} className={mode === "text" ? "active" : ""} onClick={() => setMode("text")}>
+            Paste text
+          </button>
+        </div>
+
+        {mode === "pdf" ? (
+          <label className={`dropzone ${file ? "has-file" : ""}`}>
+            <input key={fileKey} type="file" accept="application/pdf,.pdf" onChange={pickFile} />
+            {file ? (
+              <>
+                <strong>📄 {file.name}</strong>
+                <span>{(file.size / 1024).toFixed(0)} KB · click to choose a different file</span>
+              </>
+            ) : (
+              <>
+                <strong>Choose resume PDF</strong>
+                <span>Text-based PDF, max {MAX_PDF_MB} MB / 10 pages (scanned images can't be read)</span>
+              </>
+            )}
+          </label>
+        ) : (
+          <>
+            <div className="samples">
+              <span>Try a sample:</span>
+              {SAMPLES.map((s) => (
+                <button
+                  key={s.label}
+                  type="button"
+                  className="chip"
+                  onClick={() => {
+                    const { label, ...rest } = s;
+                    setForm(rest);
+                  }}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+            <label>
+              Resume (plain text)
+              <textarea rows={11} value={form.resume} onChange={set("resume")} required minLength={50} />
+            </label>
+          </>
+        )}
+
         <button className="primary" disabled={busy}>
-          {busy ? "Submitting…" : "Run AI screening"}
+          {busy ? (mode === "pdf" ? "Uploading…" : "Submitting…") : "Run AI screening"}
         </button>
-        {msg && <p className="hint">{msg}</p>}
+        {msg && <p className={`hint ${msg.startsWith("Error") ? "error-text" : ""}`}>{msg}</p>}
       </form>
     </aside>
   );
@@ -451,7 +518,7 @@ function Details({ threadId, onClose }) {
                 </li>
               )}
             </ol>
-            <h4>Resume</h4>
+            <h4>Resume{d.state?.resume_filename ? ` (from ${d.state.resume_filename})` : ""}</h4>
             <pre className="resume">{d.state?.resume}</pre>
           </>
         )}

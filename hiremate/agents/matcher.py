@@ -57,6 +57,8 @@ def find_best_job(resume: str, screening: dict | None = None) -> tuple[JobMatch,
         )
         match: JobMatch | None = result.get("structured_response")
         if match and match.job_id in jobs_by_id():
+            # Use the canonical title; the model sometimes copies extra text from tool output.
+            match.job_title = jobs_by_id()[match.job_id]["title"]
             return match, "tool_calling_agent"
         log.warning("Matcher agent returned invalid job id; falling back to RAG chain")
     except Exception as exc:  # noqa: BLE001 - any agent failure falls back to the chain

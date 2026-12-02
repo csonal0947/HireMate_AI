@@ -16,6 +16,8 @@ export const api = {
   applications: () => request("/applications"),
   application: (id) => request(`/applications/${id}`),
   create: (data) => request("/applications", { method: "POST", body: JSON.stringify(data) }),
+  // multipart/form-data: let the browser set the Content-Type (with boundary).
+  upload: (formData) => request("/applications/upload", { method: "POST", body: formData, headers: {} }),
   decide: (id, decision) =>
     request(`/applications/${id}/decision`, { method: "POST", body: JSON.stringify(decision) }),
   outbox: () => request("/outbox"),
