@@ -81,10 +81,11 @@ Raw summaries: [`eval/results/`](eval/results).
 
 ### LangSmith trace
 
-<!-- Save a screenshot of one `hiremate_workflow` trace as docs/langsmith-trace.png, then uncomment:
-![LangSmith trace of one HireMate workflow](docs/langsmith-trace.png)
--->
-Every workflow is traced end to end: `hiremate_workflow` → `supervisor_agent` → `screener_agent` → `matcher_agent` (with its `search_jobs` tool calls) → … Each trace is tagged with the `thread_id` and candidate name, so you can find the exact run behind any dashboard entry.
+![LangSmith trace of one HireMate workflow: supervisor, screener agent and tool-calling matcher agent running on Claude Opus 5.5](docs/langsmith-trace.png)
+
+Every workflow is traced end to end: `hiremate_workflow` → `supervisor` → `screener_agent` → `matcher_agent` (model calls + `search_jobs` / `get_job_details` tool calls) → … Each trace is tagged with the `thread_id` and candidate name, so you can find the exact run behind any dashboard entry.
+
+The trace above is the first leg of a real run, up to the shortlist pause: **15.6 s, 5.8K tokens, about $0.035** (screener 6.3 s, matcher agent 9.3 s). The supervisor steps take 0.00 s here because the routing was decided by workflow rules; it only calls the LLM when more than one step is legal.
 
 ---
 
